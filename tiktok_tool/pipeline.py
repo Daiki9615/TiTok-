@@ -101,7 +101,8 @@ def run_import(
                 "edited": False,
             }
             store.save_video(rec)
-            report.items.append(ItemResult(p.url, "ok", f"完了（{len(tr['text'])} 文字）", meta["id"]))
+            note = f"完了（{len(tr['text'])} 文字）" if tr["text"] else "完了（話し声が見つかりませんでした。BGM だけの動画の可能性があります）"
+            report.items.append(ItemResult(p.url, "ok", note, meta["id"]))
             yield (f"{head}: 完了", report)
         except ModelLoadError as e:  # 音声認識が使えないなら、残りも同じ結果になるので中止する
             report.items.append(ItemResult(p.url, "error", f"音声認識の準備に失敗しました。ノートの ▶ を押し直してください（詳細: {str(e)[:200]}）"))

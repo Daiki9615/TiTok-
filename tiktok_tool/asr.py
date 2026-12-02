@@ -1,8 +1,29 @@
 """音声認識（F-04, F-05）。faster-whisper を使い、GPU があれば GPU、なければ CPU で動かす。"""
 from __future__ import annotations
 
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
+
+SAMPLE_RATE = 16000
+
+
+def load_audio(path: Path):
+    """音声を 16kHz・モノラルの数値の並びにする。
+    ffmpeg があれば ffmpeg で読む（PyAV の版の違いで読めなくなる問題を避けるため）。"""
+    import numpy as np
+
+    if shutil.which("ffmpeg"):
+        out = subprocess.run(
+            ["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", str(SAMPLE_RATE), "-f", "s16le", "-"],
+            capture_output=True,
+            check=True,
+        ).stdout
+        return np.frombuffer(out, np.int16).astype(np.float32) / 32768.0
+    from faster_whisper.audio import decode_audio
+
+    return decode_audio(str(path), sampling_rate=SAMPLE_RATE)
 
 
 class ModelLoadError(RuntimeError):
@@ -51,7 +72,7 @@ class WhisperTranscriber:
     def transcribe(self, audio_path: Path) -> dict[str, Any]:
         model = self._load()
         segments, info = model.transcribe(
-            str(audio_path),
+            load_audio(audio_path),
             language="ja",
             beam_size=5,
             vad_filter=True,

@@ -247,3 +247,26 @@ def test_model_load_failure_stops_and_friendly_errors(tmp_path):
     assert BadASR.calls == 1 and rep.count("error") == 1 and rep.count("skip") == 2
     assert "見つかりません" in friendly_error(Exception("ERROR: Unsupported URL: https://www.tiktok.com/?_r=1"))
     assert "非公開" in friendly_error(Exception("This user's account is private"))
+
+
+def test_no_speech_message(tmp_path):
+    class SilentASR:
+        name = "silent"
+
+        def transcribe(self, path):
+            return {"text": "", "segments": [], "audio_duration": 10.0, "model": "silent"}
+
+    rep = list(run_import("https://www.tiktok.com/@a/video/5", DataStore(tmp_path), FakeFetcher(), SilentASR(), sleep=lambda s: None))[-1][1]
+    assert "話し声が見つかりません" in rep.items[0].message
+
+
+def test_load_audio_ffmpeg(tmp_path):
+    import shutil, subprocess
+    from tiktok_tool.asr import SAMPLE_RATE, load_audio
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg なし")
+    wav = tmp_path / "a.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", str(wav)], check=True)
+    a = load_audio(wav)
+    assert abs(len(a) - SAMPLE_RATE) < 200 and a.dtype.name == "float32"
