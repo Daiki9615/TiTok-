@@ -227,3 +227,23 @@ def test_sheets_mirror(tmp_path):
     assert m.sync([make_rec("1"), long]) == 2
     rows = SS.sheet1.rows
     assert rows[0][0] == "動画ID" and len(rows[2][14]) < 50000 and m.url
+
+
+def test_model_load_failure_stops_and_friendly_errors(tmp_path):
+    from tiktok_tool.asr import ModelLoadError
+    from tiktok_tool.pipeline import friendly_error
+
+    class BadASR:
+        name = "bad"
+        calls = 0
+
+        def transcribe(self, path):
+            BadASR.calls += 1
+            raise ModelLoadError("download failed")
+
+    store = DataStore(tmp_path)
+    text = "\n".join(f"https://www.tiktok.com/@a/video/{i}" for i in (1, 2, 3))
+    rep = list(run_import(text, store, FakeFetcher(), BadASR(), sleep=lambda s: None))[-1][1]
+    assert BadASR.calls == 1 and rep.count("error") == 1 and rep.count("skip") == 2
+    assert "見つかりません" in friendly_error(Exception("ERROR: Unsupported URL: https://www.tiktok.com/?_r=1"))
+    assert "非公開" in friendly_error(Exception("This user's account is private"))

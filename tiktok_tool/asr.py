@@ -5,6 +5,10 @@ from pathlib import Path
 from typing import Any
 
 
+class ModelLoadError(RuntimeError):
+    """音声認識モデルを準備できなかった（ダウンロード失敗など）。"""
+
+
 def has_cuda() -> bool:
     try:
         import ctranslate2
@@ -33,12 +37,15 @@ class WhisperTranscriber:
         try:
             compute = "float16" if self.device == "cuda" else "int8"
             self._model = WhisperModel(self.model_size, device=self.device, compute_type=compute)
-        except Exception:
+        except Exception as e:
             if self.device != "cuda":
-                raise
+                raise ModelLoadError(str(e)) from e
             # GPU で読み込めない場合は CPU に切り替える
             self.device, self.model_size = "cpu", "small"
-            self._model = WhisperModel(self.model_size, device="cpu", compute_type="int8")
+            try:
+                self._model = WhisperModel(self.model_size, device="cpu", compute_type="int8")
+            except Exception as e2:
+                raise ModelLoadError(str(e2)) from e2
         return self._model
 
     def transcribe(self, audio_path: Path) -> dict[str, Any]:

@@ -8,9 +8,30 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterator
 
+from .asr import ModelLoadError
 from .fetcher import meta_from_info
 from .storage import DataStore
 from .urls import parse_many
+
+
+_ERRORS = [
+    (("Unsupported URL",), "動画が見つかりません（URL が間違っているか、動画が削除された可能性があります）"),
+    (("private", "Private", "Log into"), "非公開の動画か、ログインが必要な動画のため取得できません"),
+    (("removed", "not available", "Video not available", "status code 10204", "10216"), "動画が削除されたか、見られない状態です"),
+    (("HTTP Error 429", "Too Many Requests"), "TikTok に一時的に制限されました。時間をおいて再実行してください"),
+    (("HTTP Error 403", "Forbidden"), "TikTok に取得を拒否されました。時間をおいて再実行するか、ノートの ▶ を押し直してください"),
+    (("Unable to extract", "Unable to download JSON", "JSONDecodeError"), "TikTok 側の仕様変更で取得できない可能性があります。ノートの ▶ を押し直すと最新の取得ソフトが入ります"),
+    (("timed out", "Timeout", "Connection", "Temporary failure"), "通信エラーです。時間をおいて再実行してください"),
+]
+
+
+def friendly_error(e: Exception) -> str:
+    """よくあるエラーを日本語の説明にする（元のエラーも短く付ける）。"""
+    raw = f"{type(e).__name__}: {e}"
+    for keys, msg in _ERRORS:
+        if any(k in raw for k in keys):
+            return f"{msg}（詳細: {raw[:160]}）"
+    return f"失敗しました（詳細: {raw[:300]}）"
 
 
 @dataclass
@@ -82,8 +103,15 @@ def run_import(
             store.save_video(rec)
             report.items.append(ItemResult(p.url, "ok", f"完了（{len(tr['text'])} 文字）", meta["id"]))
             yield (f"{head}: 完了", report)
+        except ModelLoadError as e:  # 音声認識が使えないなら、残りも同じ結果になるので中止する
+            report.items.append(ItemResult(p.url, "error", f"音声認識の準備に失敗しました。ノートの ▶ を押し直してください（詳細: {str(e)[:200]}）"))
+            for q in valid[n:]:
+                report.items.append(ItemResult(q.url, "skip", "音声認識の準備に失敗したため未処理"))
+            shutil.rmtree(workdir, ignore_errors=True)
+            yield (f"{head}: 音声認識の準備に失敗したため中止しました", report)
+            return
         except Exception as e:  # 1 本の失敗で全体を止めない
-            report.items.append(ItemResult(p.url, "error", f"失敗: {type(e).__name__}: {e}"))
+            report.items.append(ItemResult(p.url, "error", friendly_error(e)))
             yield (f"{head}: 失敗", report)
         finally:
             shutil.rmtree(workdir, ignore_errors=True)  # 音声は必ず削除
